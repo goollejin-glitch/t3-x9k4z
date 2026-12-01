@@ -31,7 +31,11 @@
   th { background:#f0f3f8; font-weight:600; }
   /* 편명·항공사·목적지: 좁게, 넘치는 글자는 … 처리 (마우스를 올리면 전체 표시) */
   th.nar, td.nar { max-width:72px; overflow:hidden; text-overflow:ellipsis; }
-  td.gate { font-weight:700; color:var(--gate); font-size:16px; }
+  td.gate { font-weight:700; color:#9ca3af; font-size:16px; }
+  /* 강조 탑승구(254·266·267) 행 */
+  tr.hot td { background:#fff4e6; font-weight:600; }
+  tr.hot td:first-child { box-shadow:inset 4px 0 0 #e8590c; }
+  tr.hot td.gate { color:#e8590c; font-weight:800; }
   .old { text-decoration:line-through; color:var(--muted); margin-right:4px; }
   .chg { color:var(--warn); font-weight:600; }
   .cs { color:var(--muted); font-size:12px; }
@@ -96,6 +100,7 @@
 <script>
 const API = 'https://www.airport.kr/dep/ap_ko/getDepPasSchList.do';
 const GATES = ['254','255','265','266','267'];
+const HOT = ['254','266','267']; // 강조 탑승구
 const TERMINAL = 'T2';
 const pad = n => String(n).padStart(2,'0');
 const now = new Date();
@@ -178,9 +183,10 @@ function renderTable(rows) {
     const changed = x.stime && x.etime && x.stime !== x.etime;
     const time = changed ? `<span class="old">${esc(x.stime)}</span><span class="chg">${esc(x.etime)}</span>` : esc(x.etime || x.stime);
     const st = esc(x.stattxt || '');
-    return `<tr>
+    const hot = HOT.includes(x.gatenumber);
+    return `<tr class="${hot ? 'hot' : ''}">
       <td>${time}</td>
-      <td class="gate">${esc(x.gatenumber)}</td>
+      <td class="gate">${hot ? '★' : ''}${esc(x.gatenumber)}</td>
       <td class="nar" title="${esc(x.fnumber)}">${esc(x.fnumber)}</td>
       <td class="nar" title="${esc(x.airlineNameKo || x.linename)}">${esc(x.airlineNameKo || x.linename)}</td>
       <td class="nar" title="${esc(x.airportName1Ko || x.portname1)} (${esc(x.p1code)})">${esc(x.airportName1Ko || x.portname1)} (${esc(x.p1code)})</td>
@@ -231,7 +237,11 @@ function renderMap() {
     const sel = selGate === g, dim = selGate && !sel;
     const col = next ? statColor(next.stattxt || '') : '#9ca3af';
     const cx = Math.max(bx, Math.min(ax, bx + BOX_W)), cy = Math.max(by, Math.min(ay, by + BOX_H));
-    const hd = sel ? '#f15a3a' : '#1f2937';
+    // 강조 탑승구(254·266·267): 주황 헤더·배경·큰 배지 / 나머지: 회색 톤
+    const hot = HOT.includes(g);
+    const hd = hot ? '#e8590c' : '#4b5563';
+    const SEL = '#0a5bd3';
+    const bw = hot ? 60 : 48, bh = hot ? 34 : 28;
 
     let body;
     if (!next) {
@@ -248,16 +258,17 @@ function renderMap() {
 
     svg += `
       <g class="gate-g" data-gate="${g}" opacity="${dim ? 0.35 : 1}">
-        <line x1="${ax}" y1="${ay}" x2="${cx}" y2="${cy}" stroke="${sel ? '#f15a3a' : '#b6c2d0'}" stroke-width="1.5" stroke-dasharray="4 4"/>
-        <rect class="box" x="${bx}" y="${by}" width="${BOX_W}" height="${BOX_H}" rx="9" fill="#fff"
-              stroke="${sel ? '#f15a3a' : col}" stroke-width="${sel ? 3.5 : 1.8}"/>
+        <line x1="${ax}" y1="${ay}" x2="${cx}" y2="${cy}" stroke="${sel ? SEL : hot ? '#e8590c' : '#b6c2d0'}" stroke-width="${hot ? 2.5 : 1.5}" stroke-dasharray="4 4"/>
+        <rect class="box" x="${bx}" y="${by}" width="${BOX_W}" height="${BOX_H}" rx="9" fill="${hot ? '#fff4e6' : '#fff'}"
+              stroke="${sel ? SEL : hot ? '#e8590c' : '#d1d5db'}" stroke-width="${sel ? 4.5 : hot ? 3.5 : 1.5}"/>
         <rect x="${bx}" y="${by}" width="${BOX_W}" height="27" rx="9" fill="${hd}"/>
         <rect x="${bx}" y="${by+17}" width="${BOX_W}" height="10" fill="${hd}"/>
-        <text x="${bx+9}" y="${by+20}" font-size="18" font-weight="800" fill="#fff">${g}</text>
-        <text x="${bx+BOX_W-8}" y="${by+20}" font-size="17" fill="#e5e7eb" text-anchor="end">${list.length}편${after ? ` · 다음 ${esc(after.etime)}` : ''}</text>
+        <text x="${bx+9}" y="${by+20}" font-size="18" font-weight="800" fill="#fff">${hot ? '★ ' : ''}${g}</text>
+        <text x="${bx+BOX_W-8}" y="${by+20}" font-size="17" fill="${hot ? '#fff' : '#e5e7eb'}" text-anchor="end">${list.length}편${after ? ` · 다음 ${esc(after.etime)}` : ''}</text>
         ${body}
-        <rect x="${ax-25}" y="${ay-15}" width="50" height="30" rx="7" fill="#f15a3a" stroke="#fff" stroke-width="2"/>
-        <text x="${ax}" y="${ay+6}" font-size="17" font-weight="800" fill="#fff" text-anchor="middle">${g}</text>
+        <rect x="${ax-bw/2}" y="${ay-bh/2}" width="${bw}" height="${bh}" rx="7" fill="${hot ? '#e8590c' : '#9ca3af'}"
+              stroke="${hot ? '#fbbf24' : '#fff'}" stroke-width="${hot ? 3.5 : 2}"/>
+        <text x="${ax}" y="${ay + (hot ? 7 : 6)}" font-size="${hot ? 20 : 16}" font-weight="800" fill="#fff" text-anchor="middle">${g}</text>
       </g>`;
   }
   $('map').innerHTML = svg;
