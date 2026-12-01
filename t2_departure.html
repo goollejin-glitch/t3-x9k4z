@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T2 탑승구 출발편</title>
+<style>
+  :root { --bg:#f5f7fa; --card:#fff; --fg:#1a1f2b; --muted:#6b7280; --line:#e5e7eb; --accent:#0a5bd3; --ok:#0f8a4b; --warn:#c2410c; --bad:#b91c1c; --gate:#f15a3a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Pretendard","Malgun Gothic",system-ui,sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:16px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2; }
+  h1 { font-size:18px; margin:0 0 10px; }
+  .ctrl { display:flex; flex-wrap:wrap; gap:10px; align-items:center; font-size:14px; }
+  .ctrl label { display:flex; gap:6px; align-items:center; }
+  select { font-size:15px; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button { font-size:14px; padding:6px 12px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; }
+  .chip { padding:3px 8px; background:#eef2ff; border-radius:999px; font-size:13px; }
+  #status { color:var(--muted); font-size:13px; margin-top:8px; }
+  main { padding:16px; max-width:1400px; margin:0 auto; }
+  .layout { display:grid; grid-template-columns:440px minmax(0,1fr); gap:16px; align-items:start; }
+  .layout > .left { position:sticky; top:118px; }
+  @media (max-width:900px) { .layout { grid-template-columns:1fr; } .layout > .left { position:static; max-width:440px; } }
+  h2 { font-size:15px; margin:20px 0 8px; display:flex; align-items:center; gap:8px; }
+  h2 .hint { font-size:12px; color:var(--muted); font-weight:400; }
+  .map { background:var(--card); border-radius:8px; padding:8px; border:1px solid var(--line); }
+  .map svg { width:100%; height:auto; display:block; }
+  .gate-g { cursor:pointer; }
+  .gate-g:hover .box { stroke-width:4; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border-radius:8px; overflow:hidden; font-size:14px; }
+  th, td { padding:9px 10px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  th { background:#f0f3f8; font-weight:600; }
+  /* 편명·항공사·목적지: 좁게, 넘치는 글자는 … 처리 (마우스를 올리면 전체 표시) */
+  th.nar, td.nar { max-width:72px; overflow:hidden; text-overflow:ellipsis; }
+  td.gate { font-weight:700; color:var(--gate); font-size:16px; }
+  .old { text-decoration:line-through; color:var(--muted); margin-right:4px; }
+  .chg { color:var(--warn); font-weight:600; }
+  .cs { color:var(--muted); font-size:12px; }
+  .st-출발 { color:var(--ok); } .st-결항, .st-취소 { color:var(--bad); font-weight:700; } .st-지연 { color:var(--warn); font-weight:700; }
+  .st-탑승중, .st-탑승준비, .st-마감예정, .st-탑승마감 { color:var(--accent); font-weight:700; }
+  .empty { padding:40px; text-align:center; color:var(--muted); background:var(--card); border-radius:8px; }
+  .wrap { overflow-x:auto; }
+  #clearGate { font-size:12px; padding:3px 8px; background:#eef2ff; color:var(--accent); }
+
+  /* ---------- 모바일 ---------- */
+  @media (max-width:600px) {
+    header { padding:10px 12px; }
+    h1 { font-size:14px; margin-bottom:8px; }
+    .ctrl { gap:6px; font-size:13px; }
+    .ctrl .chip { display:none; }
+    select { font-size:14px; padding:3px 4px; }
+    button { padding:5px 10px; font-size:13px; }
+    #status { font-size:11px; margin-top:6px; }
+    main { padding:8px; }
+    h2 { font-size:14px; margin:12px 0 6px; }
+    h2 .hint { display:none; }
+    .layout > .left { max-width:none; }
+    .map { padding:4px; }
+    table { font-size:12px; }
+    th, td { padding:7px 4px; }
+    th.nar, td.nar { max-width:54px; }
+    td.gate { font-size:14px; }
+    .old { display:block; margin:0; font-size:10px; }
+    .cs { display:none; }
+    .col-chk { display:none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>T2 출발 · 254 / 255 / 265 / 266 / 267</h1>
+  <div class="ctrl">
+    <span class="chip">T2</span>
+    <label>날짜 <select id="day"></select></label>
+    <label>시작 <select id="start"></select></label>
+    <label>종료 ~ <select id="end"></select></label>
+    <button id="refresh">새로고침</button>
+  </div>
+  <div id="status"></div>
+</header>
+<main>
+<div class="layout">
+  <section class="left">
+    <h2>탑승구 배치도 <span class="hint">누르면 해당 탑승구만 표시</span></h2>
+    <div class="map"><svg id="map" viewBox="0 0 600 340" role="img" aria-label="T2 탑승구 배치도"></svg></div>
+  </section>
+  <section>
+    <h2>출발편 목록 <button id="clearGate" hidden></button></h2>
+    <div class="wrap"><table id="tbl" hidden>
+      <thead><tr><th>출발시간</th><th>탑승구</th><th class="nar">편명</th><th class="nar">항공사</th><th class="nar">목적지</th><th class="col-chk">체크인</th><th>현황</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="empty" id="empty" hidden>해당 시간대에 출발편이 없습니다.</div>
+  </section>
+</div>
+</main>
+<script>
+const API = 'https://www.airport.kr/dep/ap_ko/getDepPasSchList.do';
+const GATES = ['254','255','265','266','267'];
+const TERMINAL = 'T2';
+const pad = n => String(n).padStart(2,'0');
+const now = new Date();
+const today = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}`;
+const $ = id => document.getElementById(id);
+// 시작 기본값은 현재 시각 + 1시간 시간대.
+// 그 시작이 20:59를 넘으면(20시 이후) 다음날 05:00으로
+const nextHour = now.getHours() + 1;
+const afterEnd = nextHour > 20;
+const tmr = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+const defDay = afterEnd ? `${tmr.getFullYear()}${pad(tmr.getMonth()+1)}${pad(tmr.getDate())}` : today;
+const defStart = afterEnd ? '05:00' : `${pad(nextHour)}:00`;
+
+// 날짜: 공항 화면처럼 오늘 기준 13일 전 ~ 6일 후, 기본값은 오늘 (21시 이후엔 내일)
+{
+  const W = ['일','월','화','수','목','금','토'], opts = [];
+  for (let i = -13; i <= 6; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    const v = `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}`;
+    opts.push(`<option value="${v}">${pad(d.getMonth()+1)}.${pad(d.getDate())} (${W[d.getDay()]})${i === 0 ? ' 오늘' : ''}</option>`);
+  }
+  $('day').innerHTML = opts.join('');
+  $('day').value = defDay;
+}
+// 시작시간: 공항 화면처럼 1시간 단위(00:00 ~ 23:00), 기본값은 현재 시각 + 1시간
+$('start').innerHTML = Array.from({length:24}, (_, h) => `<option value="${pad(h)}:00">${pad(h)}:00</option>`).join('');
+$('start').value = defStart;
+// 종료시간: 공항 화면처럼 00:59 ~ 23:59, 기본값은 20시대(20:59)
+$('end').innerHTML = Array.from({length:24}, (_, h) => `<option value="${pad(h)}:59">${pad(h)}:59</option>`).join('');
+$('end').value = '20:59';
+
+let seq = 0, allRows = [], selGate = null;
+async function load() {
+  const my = ++seq;
+  const s = $('start').value, e = $('end').value;
+  if (!s || !e) return;
+  const from = s.replace(':',''), to = e.replace(':','');
+  $('status').textContent = '조회 중…';
+  try {
+    const body = new URLSearchParams({
+      curDate: $('day').value, daySel: $('day').value, todayDate: today,
+      fromTime: from, toTime: to, curStime: from, curEtime: to,
+      startTime: from, endTime: to,
+      siteId: 'ap_ko', langSe: 'ko', termId: '', airport: '', airline: '', airplane: ''
+    });
+    const r = await fetch(API, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'}, body });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (my !== seq) return; // 더 최근 요청이 있으면 무시
+    const list = Array.isArray(j.scheduleList) ? j.scheduleList : [];
+    allRows = list.filter(x =>
+      x.terminal === TERMINAL &&
+      GATES.includes(String(x.gatenumber).trim()) &&
+      x.etime >= s && x.etime <= e
+      && isMaster(x) // 실제 운항편만 (공동운항 편명은 제외)
+    ).sort((a,b) => a.etime.localeCompare(b.etime));
+    renderAll();
+    $('status').textContent = `${s} ~ ${e} · ${allRows.length}편 · 조회 ${new Date().toLocaleTimeString('ko-KR')}`;
+  } catch (err) {
+    if (my !== seq) return;
+    $('status').textContent = '조회 실패: ' + err.message;
+  }
+}
+
+const isMaster = x => x.codeshare !== 'Slave';
+function esc(v){ return String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function renderAll() {
+  renderMap();
+  renderTable(selGate ? allRows.filter(x => x.gatenumber === selGate) : allRows);
+  $('clearGate').hidden = !selGate;
+  $('clearGate').textContent = selGate ? `탑승구 ${selGate}만 표시 중 · 전체 보기 ✕` : '';
+}
+
+function renderTable(rows) {
+  const tb = $('tbl').querySelector('tbody');
+  $('tbl').hidden = !rows.length; $('empty').hidden = !!rows.length;
+  tb.innerHTML = rows.map(x => {
+    // stime = 예정시간, etime = 변경(예상)시간
+    const changed = x.stime && x.etime && x.stime !== x.etime;
+    const time = changed ? `<span class="old">${esc(x.stime)}</span><span class="chg">${esc(x.etime)}</span>` : esc(x.etime || x.stime);
+    const st = esc(x.stattxt || '');
+    return `<tr>
+      <td>${time}</td>
+      <td class="gate">${esc(x.gatenumber)}</td>
+      <td class="nar" title="${esc(x.fnumber)}">${esc(x.fnumber)}</td>
+      <td class="nar" title="${esc(x.airlineNameKo || x.linename)}">${esc(x.airlineNameKo || x.linename)}</td>
+      <td class="nar" title="${esc(x.airportName1Ko || x.portname1)} (${esc(x.p1code)})">${esc(x.airportName1Ko || x.portname1)} (${esc(x.p1code)})</td>
+      <td class="col-chk">${esc(x.chkinrange)}</td>
+      <td class="st-${st}">${st || '-'}</td>
+    </tr>`;
+  }).join('');
+}
+
+/* ---------- 탑승구 배치도 (실제 배치를 단순화) ---------- */
+// 탑승동: 위에서 아래로 비스듬히 내려가는 통로. 왼쪽 265·266·267, 오른쪽 255·254
+const GATE_LAYOUT = {
+  '255': { at:[318,25],  pier:[[318,25],[385,10]],   box:[400,2]   },
+  '265': { at:[254,40],  pier:[[254,40],[205,50]],   box:[2,2]     },
+  '266': { at:[268,170], pier:[[268,170],[205,180]], box:[2,122]   },
+  '254': { at:[343,268], pier:[[343,268],[400,250]], box:[400,242] },
+  '267': { at:[281,302], pier:[[281,302],[225,325]], box:[2,242]   },
+};
+const BOX_W = 195, BOX_H = 94;
+const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+
+function statColor(st) {
+  if (/결항|취소/.test(st)) return '#b91c1c';
+  if (/지연/.test(st)) return '#c2410c';
+  if (/탑승|마감/.test(st)) return '#0a5bd3';
+  if (/출발/.test(st)) return '#0f8a4b';
+  return '#6b7280';
+}
+
+function renderMap() {
+  const byGate = {};
+  GATES.forEach(g => byGate[g] = allRows.filter(x => x.gatenumber === g && isMaster(x)));
+
+  let svg = `
+    <polygon points="250,0 315,0 350,340 285,340" fill="#eef4fb" stroke="#d5dfeb" stroke-width="2"/>
+    <text x="301" y="222" fill="#9aa8b8" font-size="15" font-weight="700" text-anchor="middle"
+          transform="rotate(84 301 222)">T2 탑승동</text>`;
+
+  for (const g of GATES) {
+    const [[x1,y1],[x2,y2]] = GATE_LAYOUT[g].pier;
+    svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#dbe6f2" stroke-width="30" stroke-linecap="round"/>
+            <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#eef4fb" stroke-width="25" stroke-linecap="round"/>`;
+  }
+
+  for (const g of GATES) {
+    const L = GATE_LAYOUT[g], [bx,by] = L.box, [ax,ay] = L.at;
+    const list = byGate[g], next = list[0], after = list[1];
+    const sel = selGate === g, dim = selGate && !sel;
+    const col = next ? statColor(next.stattxt || '') : '#9ca3af';
+    const cx = Math.max(bx, Math.min(ax, bx + BOX_W)), cy = Math.max(by, Math.min(ay, by + BOX_H));
+    const hd = sel ? '#f15a3a' : '#1f2937';
+
+    let body;
+    if (!next) {
+      body = `<text x="${bx+10}" y="${by+64}" font-size="18" fill="#9ca3af">출발편 없음</text>`;
+    } else {
+      // 모바일에서도 읽히도록 글자를 크게, 줄 수는 최소로
+      const changed = next.stime && next.stime !== next.etime;
+      body = `
+        <text x="${bx+9}" y="${by+55}" font-size="27" font-weight="800" fill="${changed ? '#c2410c' : '#1a1f2b'}">${esc(next.etime)}</text>
+        <text x="${bx+BOX_W-8}" y="${by+55}" font-size="19" font-weight="700" fill="#1a1f2b" text-anchor="end">${esc(next.fnumber)}</text>
+        <text x="${bx+9}" y="${by+83}" font-size="18" fill="#374151">${esc(cut(next.airportName1Ko || next.portname1, 4))}</text>
+        <text x="${bx+BOX_W-8}" y="${by+83}" font-size="18" font-weight="800" fill="${col}" text-anchor="end">${esc(cut(next.stattxt || '예정', 5))}</text>`;
+    }
+
+    svg += `
+      <g class="gate-g" data-gate="${g}" opacity="${dim ? 0.35 : 1}">
+        <line x1="${ax}" y1="${ay}" x2="${cx}" y2="${cy}" stroke="${sel ? '#f15a3a' : '#b6c2d0'}" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <rect class="box" x="${bx}" y="${by}" width="${BOX_W}" height="${BOX_H}" rx="9" fill="#fff"
+              stroke="${sel ? '#f15a3a' : col}" stroke-width="${sel ? 3.5 : 1.8}"/>
+        <rect x="${bx}" y="${by}" width="${BOX_W}" height="27" rx="9" fill="${hd}"/>
+        <rect x="${bx}" y="${by+17}" width="${BOX_W}" height="10" fill="${hd}"/>
+        <text x="${bx+9}" y="${by+20}" font-size="18" font-weight="800" fill="#fff">${g}</text>
+        <text x="${bx+BOX_W-8}" y="${by+20}" font-size="17" fill="#e5e7eb" text-anchor="end">${list.length}편${after ? ` · 다음 ${esc(after.etime)}` : ''}</text>
+        ${body}
+        <rect x="${ax-25}" y="${ay-15}" width="50" height="30" rx="7" fill="#f15a3a" stroke="#fff" stroke-width="2"/>
+        <text x="${ax}" y="${ay+6}" font-size="17" font-weight="800" fill="#fff" text-anchor="middle">${g}</text>
+      </g>`;
+  }
+  $('map').innerHTML = svg;
+}
+
+$('map').addEventListener('click', ev => {
+  const g = ev.target.closest('.gate-g');
+  if (!g) return;
+  selGate = selGate === g.dataset.gate ? null : g.dataset.gate;
+  renderAll();
+});
+$('clearGate').addEventListener('click', () => { selGate = null; renderAll(); });
+$('day').addEventListener('change', load);
+$('start').addEventListener('change', load);
+$('end').addEventListener('change', load);
+$('refresh').addEventListener('click', load);
+renderMap();
+load();
+</script>
+</body>
+</html>
