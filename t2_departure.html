@@ -87,7 +87,7 @@
 <div class="layout">
   <section class="left">
     <h2>탑승구 배치도 <span class="hint">누르면 해당 탑승구만 표시</span></h2>
-    <div class="map"><svg id="map" viewBox="58 0 524 476" role="img" aria-label="T2 탑승구 배치도"></svg></div>
+    <div class="map"><svg id="map" viewBox="17 0 605 521" role="img" aria-label="T2 탑승구 배치도"></svg></div>
   </section>
   <section>
     <h2>출발편 목록 <button id="clearGate" hidden></button></h2>
@@ -231,24 +231,26 @@ function renderTable(rows, tblId, emptyId) {
 /* ---------- 탑승구 배치도 (지도 이미지 + 탑승구 카드) ---------- */
 // 지도에서 탑승구 위치(연결선이 닿는 곳). 카드는 지도 양옆과 아래쪽에 놓는다
 const GATE_AT = {
-  '254':[220,34],  '255':[271,208], '256':[262,308], '257':[257,346], '259':[274,372], '260':[302,380],
-  '267':[268,11],  '266':[302,116], '265':[322,197], '264':[353,319], '263':[357,357], '261':[336,378],
+  '254':[232,34],  '255':[283,208], '256':[274,308], '257':[269,346], '259':[286,372], '260':[314,380],
+  '267':[280,11],  '266':[314,116], '265':[334,197], '264':[365,319], '263':[369,357], '261':[348,378],
 };
 // 지도 기울기: 260번 탑승구를 축으로 시계 방향 회전 (도). 점과 점선도 함께 회전
-const MAP_TILT = 15;
+const MAP_TILT = 0;
+const MAP_SCALE = 1.12;        // 지도 크기 (260번 기준 확대)
+const MAP_PIVOT = [332, 425];  // 260번 탑승구가 놓일 자리
 function tilted([x, y]) {
   const [px, py] = GATE_AT['260'], a = MAP_TILT * Math.PI / 180;
   const dx = x - px, dy = y - py;
-  return [px + dx*Math.cos(a) - dy*Math.sin(a), py + dx*Math.sin(a) + dy*Math.cos(a)].map(v => +v.toFixed(1));
+  return [MAP_PIVOT[0] + MAP_SCALE*(dx*Math.cos(a) - dy*Math.sin(a)), MAP_PIVOT[1] + MAP_SCALE*(dx*Math.sin(a) + dy*Math.cos(a))].map(v => +v.toFixed(1));
 }
-// 카드의 왼쪽 위 좌표 (세 번째 값은 너비, 없으면 BOX_W)
+// 카드의 왼쪽 위 좌표: 260을 가운데 두고 왼쪽·오른쪽으로 같은 간격
 const GATE_BOX = {
-  '254':[62,2],                     '267':[383,2],
-  '255':[62,79],                    '266':[383,79],
-                                    '265':[383,156],
-  '256':[62,248],                   '264':[383,233],
-  '257':[62,325],                   '263':[383,310],
-  '259':[62,402,168], '260':[236,402,168], '261':[410,402,168],
+  '254':[21,2],                       '267':[423,2],
+                                      '266':[423,79],
+  '255':[21,156],                     '265':[423,156],
+  '256':[21,293],                     '264':[423,278],
+  '257':[21,370],                     '263':[423,355],
+  '259':[21,447],  '260':[222,447],   '261':[423,447],
 };
 const BOX_W = 195, BOX_H = 72;
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -266,16 +268,16 @@ function renderMap() {
   const byGate = {};
   GATES.forEach(g => byGate[g] = allRows.filter(x => x.gatenumber === g && isMaster(x)));
 
-  let svg = `<image href="${MAP_IMG}" x="200" y="0" width="189" height="405" transform="rotate(${MAP_TILT} ${GATE_AT['260'].join(' ')})"/>`;
+  let svg = `<image href="${MAP_IMG}" x="212" y="0" width="189" height="405" transform="translate(${MAP_PIVOT.join(' ')}) rotate(${MAP_TILT}) scale(${MAP_SCALE}) translate(${GATE_AT['260'].map(v => -v).join(' ')})"/>`;
 
   const SEL = '#0a5bd3';
   let lines = '', items = '';
   for (const g of GATES) {
-    const [bx,by,bw = BOX_W] = GATE_BOX[g], [ax,ay] = tilted(GATE_AT[g]);
+    const [bx,by] = GATE_BOX[g], [ax,ay] = tilted(GATE_AT[g]);
     const list = byGate[g], next = list[0], after = list[1];
     const sel = selGate === g, op = selGate && !sel ? 0.35 : 1;
     const col = next ? flightColor(next) : '#9ca3af';
-    const cx = Math.max(bx, Math.min(ax, bx + bw)), cy = Math.max(by, Math.min(ay, by + BOX_H));
+    const cx = Math.max(bx, Math.min(ax, bx + BOX_W)), cy = Math.max(by, Math.min(ay, by + BOX_H));
     // 강조 탑승구(254·255·265·266·267): 주황 헤더·배경 / 나머지: 회색 톤
     const hot = HOT.includes(g);
     const hd = hot ? '#e8590c' : '#4b5563';
@@ -286,9 +288,9 @@ function renderMap() {
     } else {
       body = `
         <text x="${bx+9}" y="${by+45}" font-size="23"${hot ? ' font-weight="800"' : ''} fill="${col}">${esc(next.etime)}</text>
-        <text x="${bx+bw-8}" y="${by+44}" font-size="18"${hot ? ' font-weight="700"' : ''} fill="#1a1f2b" text-anchor="end">${esc(next.fnumber)}</text>
-        <text x="${bx+9}" y="${by+65}" font-size="${bw < BOX_W ? 15 : 17}" fill="#374151">${esc(cut(next.airportName1Ko || next.portname1, 5))}</text>
-        <text x="${bx+bw-8}" y="${by+65}" font-size="${bw < BOX_W ? 15 : 17}" font-weight="800" fill="${col}" text-anchor="end">${esc(cut(next.stattxt || '예정', 5))}</text>`;
+        <text x="${bx+BOX_W-8}" y="${by+44}" font-size="18"${hot ? ' font-weight="700"' : ''} fill="#1a1f2b" text-anchor="end">${esc(next.fnumber)}</text>
+        <text x="${bx+9}" y="${by+65}" font-size="17" fill="#374151">${esc(cut(next.airportName1Ko || next.portname1, 5))}</text>
+        <text x="${bx+BOX_W-8}" y="${by+65}" font-size="17" font-weight="800" fill="${col}" text-anchor="end">${esc(cut(next.stattxt || '예정', 5))}</text>`;
     }
 
     lines += `<line x1="${ax}" y1="${ay}" x2="${cx}" y2="${cy}" opacity="${op}" stroke="${sel ? SEL : hot ? '#e8590c' : '#94a3b8'}" stroke-width="${hot ? 2.5 : 1.5}" stroke-dasharray="4 4"/>`;
@@ -296,12 +298,12 @@ function renderMap() {
     items += `<circle cx="${ax}" cy="${ay}" r="${hot ? 7 : 5.5}" opacity="${op}" fill="${sel ? SEL : hot ? '#e8590c' : '#475569'}" stroke="#fff" stroke-width="2"/>`;
     items += `
       <g class="gate-g" data-gate="${g}" opacity="${op}">
-        <rect class="box" x="${bx}" y="${by}" width="${bw}" height="${BOX_H}" rx="8" fill="${hot ? '#fff4e6' : '#fff'}"
+        <rect class="box" x="${bx}" y="${by}" width="${BOX_W}" height="${BOX_H}" rx="8" fill="${hot ? '#fff4e6' : '#fff'}"
               stroke="${sel ? SEL : hot ? '#e8590c' : '#d1d5db'}" stroke-width="${sel ? 4 : hot ? 3 : 1.5}"/>
-        <rect x="${bx}" y="${by}" width="${bw}" height="23" rx="8" fill="${hd}"/>
-        <rect x="${bx}" y="${by+13}" width="${bw}" height="10" fill="${hd}"/>
+        <rect x="${bx}" y="${by}" width="${BOX_W}" height="23" rx="8" fill="${hd}"/>
+        <rect x="${bx}" y="${by+13}" width="${BOX_W}" height="10" fill="${hd}"/>
         <text x="${bx+9}" y="${by+18}" font-size="17" font-weight="800" fill="#fff">${g}</text>
-        <text x="${bx+bw-8}" y="${by+17}" font-size="16" fill="${hot ? '#fff' : '#e5e7eb'}" text-anchor="end">${list.length}편${after ? ` · 다음 ${esc(after.etime)}` : ''}</text>
+        <text x="${bx+BOX_W-8}" y="${by+17}" font-size="16" fill="${hot ? '#fff' : '#e5e7eb'}" text-anchor="end">${list.length}편${after ? ` · 다음 ${esc(after.etime)}` : ''}</text>
         ${body}
       </g>`;
   }
