@@ -54,7 +54,7 @@
     /* 한 줄 유지: 좁으면 날짜 칸이 줄어든다 */
     .ctrl { gap:4px; font-size:13px; flex-wrap:nowrap; }
     #day { flex:0 1 auto; min-width:0; }
-    .ctrl .chip { display:none; }
+    .ctrl .chip { flex:none; }
     select { font-size:14px; padding:3px 4px; }
     button { padding:5px 10px; font-size:13px; }
     #status { font-size:11px; margin-top:6px; }
@@ -285,8 +285,8 @@ function renderMap() {
       body = `<text x="${bx+9}" y="${by+53}" font-size="17" fill="#9ca3af">출발편 없음</text>`;
     } else {
       body = `
-        <text x="${bx+9}" y="${by+45}" font-size="23" font-weight="800" fill="${isSoon(next) ? '#0a5bd3' : '#1a1f2b'}">${esc(next.etime)}</text>
-        <text x="${bx+BOX_W-8}" y="${by+44}" font-size="18" font-weight="700" fill="#1a1f2b" text-anchor="end">${esc(next.fnumber)}</text>
+        <text x="${bx+9}" y="${by+45}" font-size="23"${hot ? ' font-weight="800"' : ''} fill="${isSoon(next) ? '#0a5bd3' : '#1a1f2b'}">${esc(next.etime)}</text>
+        <text x="${bx+BOX_W-8}" y="${by+44}" font-size="18"${hot ? ' font-weight="700"' : ''} fill="#1a1f2b" text-anchor="end">${esc(next.fnumber)}</text>
         <text x="${bx+9}" y="${by+65}" font-size="17" fill="#374151">${esc(cut(next.airportName1Ko || next.portname1, 5))}</text>
         <text x="${bx+BOX_W-8}" y="${by+65}" font-size="17" font-weight="800" fill="${col}" text-anchor="end">${esc(cut(next.stattxt || '예정', 5))}</text>`;
     }
