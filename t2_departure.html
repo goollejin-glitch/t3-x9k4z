@@ -304,20 +304,27 @@ function tint(hex) {
 }
 
 /* ---------- 혼잡 예상 (254 카드 아래 칸) ---------- */
-// 어떤 시각의 혼잡 예상 = 그때부터 LEAD_MIN분 초과 ~ LEAD_MAX분 이내에 출발하는 편수 (12개 탑승구, 결항 제외)
+// 어떤 시각의 혼잡도 = 그때부터 LEAD_MIN분 초과 ~ LEAD_MAX분 이내에 출발하는 편의 점수 합 (12개 탑승구, 결항 제외)
+// 점수: 별표 탑승구(HOT) 1편 = STAR_POINT점, 나머지 1편 = 1점
 const LEAD_MIN = 30, LEAD_MAX = 150; // 탑승구 번호 깜빡임(isSoon)도 같은 값을 쓴다
-const BUSY = 7, NORMAL = 3; // 7편 이상 붐빔, 3~6편 보통, 2편 이하 한산
+const STAR_POINT = 2;
+const BUSY = 7, NORMAL = 3; // 7점 이상 붐빔, 3~6점 보통, 2점 이하 한산
 const CROWD_BOX = [21, 159];
-let crowd = {}, crowdSeq = 0; // 날짜(YYYYMMDD) → 그날 출발시각(분) 목록
+let crowd = {}, crowdF = {}, crowdSeq = 0; // crowd: 날짜(YYYYMMDD) → 그날 출발시각(분) 목록 (1점에 하나씩, 별표는 두 번), crowdF: 같은 목록을 1편에 하나씩
 const minOf = s => +s.slice(0, 2) * 60 + +s.slice(3);
 const dayAfter = d => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
-// 화면에서 고른 시간과 상관없이 오늘, 내일, 고른 날짜의 하루치를 받는다. 실패하면 칸을 비워 둔다
+// 화면에서 고른 시간과 상관없이 오늘, 내일(자정 넘어 출발하는 편 계산용), 고른 날짜의 하루치를 받는다. 실패하면 칸을 비워 둔다
 async function loadCrowd() {
   const my = ++crowdSeq, d = new Date(Date.now()), days = [...new Set([ymd(d), ymd(dayAfter(d)), $('day').value])];
   const res = await Promise.allSettled(days.map(v => fetchRows(v, '00:00', '23:59')));
   if (my !== crowdSeq) return;
-  crowd = {};
-  res.forEach((r, i) => { if (r.status === 'fulfilled') crowd[days[i]] = r.value.filter(x => !['결항','취소'].includes((x.stattxt || '').trim())).map(x => minOf(x.etime)); });
+  crowd = {}; crowdF = {};
+  res.forEach((r, i) => {
+    if (r.status !== 'fulfilled') return;
+    const fl = r.value.filter(x => !['결항','취소'].includes((x.stattxt || '').trim()));
+    crowdF[days[i]] = fl.map(x => minOf(x.etime));
+    crowd[days[i]] = fl.flatMap(x => Array(HOT.includes(String(x.gatenumber).trim()) ? STAR_POINT : 1).fill(minOf(x.etime)));
+  });
   renderMap();
 }
 function crowdSvg() {
@@ -326,29 +333,35 @@ function crowdSvg() {
   if (other ? !crowd[day] : !today0) return '';
   const count = (list, m) => list.filter(v => v - m > LEAD_MIN && v - m <= LEAD_MAX).length;
   const all = (today0 || []).concat(next.map(v => v + 1440)); // 자정 넘어 출발하는 편도 포함
+  const allF = (crowdF[ymd(cur)] || []).concat((crowdF[ymd(dayAfter(cur))] || []).map(v => v + 1440));
   const nowM = cur.getHours() * 60 + cur.getMinutes(), nowN = count(all, nowM);
-  const slots = (list, from, to) => { const r = []; for (let m = from; m < to; m += 30) r.push([m, count(list, m)]); return r; };
-  // i에서 시작한 구간(th편 이상)이 끝나는 자리. 30분만 잠깐 줄었다가 다시 늘면 이어진 것으로 본다
+  // 30분마다 [시각, 점수, 편수]
+  const slots = (list, flights, from, to) => { const r = []; for (let m = from; m < to; m += 30) r.push([m, count(list, m), count(flights, m)]); return r; };
+  // i에서 시작한 구간(th점 이상)이 끝나는 자리. 30분만 잠깐 줄었다가 다시 늘면 이어진 것으로 본다
   const endOf = (s, i, th) => { while (i < s.length && (s[i][1] >= th || (s[i + 1] && s[i + 1][1] >= th))) i++; return i; };
-  // th편 이상인 구간들: 시작, 끝, 최대 편수
+  // 점수가 가장 높은 때의 점수(max)와 그때의 편수(fl)
+  const peak = a => { const t = a.reduce((p, v) => v[1] > p[1] || (v[1] === p[1] && v[2] > p[2]) ? v : p); return { max: t[1], fl: t[2] }; };
+  // '6편+2' = 6편 + 별표 탑승구 추가 점수 2점
+  const amount = r => `${r.fl}편${r.max > r.fl ? `+${r.max - r.fl}` : ''}`;
+  // th점 이상인 구간들: 시작, 끝, 최대 점수와 편수
   const runsOf = (s, th) => {
     const r = [];
     for (let i = 0; i < s.length; i++) if (s[i][1] >= th) {
       const j = endOf(s, i, th);
-      r.push({ from: s[i][0], to: j < s.length ? s[j][0] : 1440, max: Math.max(...s.slice(i, j).map(v => v[1])) });
+      r.push({ from: s[i][0], to: j < s.length ? s[j][0] : 1440, ...peak(s.slice(i, j)) });
       i = j;
     }
     return r;
   };
   const biggest = r => r.reduce((p, v) => !p || v.max > p.max ? v : p, null);
   const T = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`, span = r => `${T(r.from)}~${T(r.to)}`;
-  let bars = slots(all, Math.floor(nowM / 30) * 30, 1440), label, big, run = null, marks, rows = [];
-  bars[0][1] = nowN;
+  let bars = slots(all, allF, Math.floor(nowM / 30) * 30, 1440), label, big, run = null, marks, rows = [];
+  bars[0][1] = nowN; bars[0][2] = count(allF, nowM);
   const later = bars.slice(1), busy = runsOf(later, BUSY)[0], mild = biggest(runsOf(later, NORMAL));
   if (other) {
-    bars = slots(crowd[day], 300, 1440);
+    bars = slots(crowd[day], crowdF[day], 300, 1440);
     const b = runsOf(bars, BUSY), m = biggest(runsOf(bars, NORMAL));
-    // 피크가 셋 이상이면 큰 것 둘만(편수가 같으면 긴 쪽) 시간 순서로 적는다
+    // 피크가 셋 이상이면 큰 것 둘만(점수가 같으면 긴 쪽) 시간 순서로 적는다
     rows = b.length ? b.slice().sort((p, q) => q.max - p.max || (q.to - q.from) - (p.to - p.from) || p.from - q.from).slice(0, 2).sort((p, q) => p.from - q.from) : m ? [m] : [];
     label = b.length ? '' : m ? '큰 피크 없음 · 보통' : crowd[day].length ? '붐비는 때 없음' : '정해진 탑승구 없음';
   } else if (nowN >= BUSY) {
@@ -358,19 +371,20 @@ function crowdSvg() {
   } else if (mild && mild.max > nowN) { // 피크라고 할 만큼은 아니지만 지금보다 바빠지는 때
     run = mild; label = '앞으로 보통'; big = span(run);
   } else {
-    const s = slots(next, 300, 1440), b = runsOf(s, BUSY)[0], q = b || biggest(runsOf(s, NORMAL));
-    if (q) { run = q; label = b ? '내일 붐빔' : '내일 보통'; big = span(q); bars = s; }
-    else { label = '오늘 피크 지남'; big = '점점 한산'; }
+    label = '더 붐비지 않음'; big = '점점 한산';
   }
   marks = other ? rows : run ? [run] : [];
   while (bars.length > 6 && !bars[bars.length - 1][1]) bars.pop(); // 뒤쪽 빈 시간은 자른다
   const lv = n => n >= BUSY ? ['붐빔', '#dc2626'] : n >= NORMAL ? ['보통', '#d97706'] : ['한산', '#6b7280'];
-  const [x, y] = CROWD_BOX, step = (BOX_W - 18) / bars.length, w = Math.min(step * .75, 20), base = y + 114, max = Math.max(BUSY, ...bars.map(v => v[1]));
+  const [x, y] = CROWD_BOX, step = (BOX_W - 18) / bars.length, base = y + 114, max = Math.max(BUSY, ...bars.map(v => v[2]));
+  const cell = 39 / max, w = Math.min(step * .82, cell * 1.3); // 상자 1개 = 1편, 색은 점수로 정한 상태
   let g = '';
   const ends = marks.map(() => [0, 0]); // 위에 적은 구간의 막대 위치
-  bars.forEach(([m, n], i) => {
-    const h = n ? Math.max(4, 36 * n / max) : 2, bx = x + 9 + i * step + (step - w) / 2, cx = bx + w / 2;
-    g += `<rect x="${bx.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${n >= BUSY ? '#dc2626' : n >= NORMAL ? '#f5a742' : '#cbd5e1'}"/>`;
+  bars.forEach(([m, n, fl], i) => {
+    const bx = x + 9 + i * step + (step - w) / 2, cx = bx + w / 2;
+    const box = (top, h, fill) => `<rect x="${bx.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}"/>`;
+    if (!fl) g += box(base - 1, 1, '#cbd5e1'); // 0편은 얇은 선
+    for (let k = 1; k <= fl; k++) g += box(base - k * cell, cell * .78, n >= BUSY ? '#dc2626' : n >= NORMAL ? '#f5a742' : '#94a3b8');
     if (m % 180 === 0) g += `<text x="${cx.toFixed(1)}" y="${y + 131}" font-size="14" text-anchor="middle" fill="#6b7280">${m / 60}</text>`;
     marks.forEach((r, k) => { if (m >= r.from && m < r.to) { ends[k][0] = ends[k][0] || bx; ends[k][1] = bx + w; } });
   });
@@ -379,23 +393,23 @@ function crowdSvg() {
     const top = rows.length ? Math.max(...rows.map(r => r.max)) : 0, y0 = y + (label ? 66 : rows.length > 1 ? 45 : 56);
     return `<g pointer-events="none">
     <rect x="${x}" y="${y}" width="${BOX_W}" height="${BOX_H}" rx="8" fill="#fff" stroke="${lv(top)[1]}" stroke-width="2"/>
-    <text x="${x+9}" y="${y+22}" font-size="16" font-weight="700" fill="#374151">${+day.slice(4, 6)}.${day.slice(6)} 혼잡 예상</text>
-    <text x="${x+BOX_W-8}" y="${y+22}" font-size="15" fill="#6b7280" text-anchor="end">총 ${crowd[day].length}편</text>
+    <text x="${x+9}" y="${y+22}" font-size="16" font-weight="700" fill="#374151">${+day.slice(4, 6)}.${day.slice(6)} 혼잡도</text>
+    <text x="${x+BOX_W-8}" y="${y+22}" font-size="15" fill="#6b7280" text-anchor="end">총 ${crowdF[day].length}편</text>
     ${label ? `<text x="${x+9}" y="${y+43}" font-size="15" fill="#6b7280">${label}</text>` : ''}
-    ${rows.map((r, i) => `<text x="${x+9}" y="${y0 + i * 23}" font-size="20" font-weight="800" fill="#1a1f2b">${span(r)}</text>
-    <text x="${x+BOX_W-8}" y="${y0 + i * 23}" font-size="18" font-weight="700" fill="${lv(r.max)[1]}" text-anchor="end">${r.max}편</text>`).join('')}
+    ${rows.map((r, i) => `<text x="${x+9}" y="${y0 + i * 23}" font-size="18" font-weight="800" fill="#1a1f2b">${span(r)}</text>
+    <text x="${x+BOX_W-8}" y="${y0 + i * 23}" font-size="16" font-weight="700" fill="${lv(r.max)[1]}" text-anchor="end">${amount(r)}</text>`).join('')}
     ${crowd[day].length ? g : ''}
   </g>`;
   }
-  // 1행: 앞으로의 예보, 2행: 그 시간대와 최대 편수, 3행: 지금 상태 (그래프 첫 막대가 지금이면 ▾로 가리킨다)
-  const [lt, lc] = lv(nowN), isNow = bars[0][0] === Math.floor(nowM / 30) * 30;
+  // 1행: 지금 상태, 2행: 앞으로의 예보와 최대 점수, 3행: 그 시간대
+  const [lt, lc] = lv(nowN);
   return `<g pointer-events="none">
     <rect x="${x}" y="${y}" width="${BOX_W}" height="${BOX_H}" rx="8" fill="#fff" stroke="${lc}" stroke-width="2"/>
-    <text x="${x+9}" y="${y+22}" font-size="16" font-weight="700" fill="#374151">혼잡 예상</text>
-    <text x="${x+BOX_W-8}" y="${y+22}" font-size="${run ? 17 : 15}" font-weight="800" fill="${run ? lv(run.max)[1] : '#6b7280'}" text-anchor="end">${label}</text>
-    <text x="${x+9}" y="${y+47}" font-size="${run ? 23 : 21}" font-weight="800" fill="#1a1f2b">${big}</text>
-    ${run ? `<text x="${x+BOX_W-8}" y="${y+46}" font-size="16" font-weight="700" fill="${lv(run.max)[1]}" text-anchor="end">${run.max}편</text>` : ''}
-    <text x="${x+9}" y="${y+68}" font-size="16" font-weight="800" fill="${lc}">${isNow ? '▾' : ''}지금 ${lt}</text>
+    <text x="${x+9}" y="${y+22}" font-size="16" font-weight="700" fill="#374151">혼잡도</text>
+    <text x="${x+BOX_W-8}" y="${y+22}" font-size="17" font-weight="800" fill="${lc}" text-anchor="end">지금 ${lt}</text>
+    <text x="${x+9}" y="${y+43}" font-size="14" font-weight="700" fill="${run ? lv(run.max)[1] : '#6b7280'}">${label}</text>
+    ${run ? `<text x="${x+BOX_W-8}" y="${y+43}" font-size="15" font-weight="700" fill="${lv(run.max)[1]}" text-anchor="end">최대 ${amount(run)}</text>` : ''}
+    <text x="${x+9}" y="${y+68}" font-size="${run ? 25 : 21}" font-weight="800" fill="#1a1f2b">${big}</text>
     ${g}
   </g>`;
 }
