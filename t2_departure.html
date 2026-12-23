@@ -28,10 +28,9 @@
   .layout > .left { position:sticky; top:76px; }
   @media (max-width:900px) { .layout { grid-template-columns:1fr; } .layout > .left { position:static; max-width:440px; } }
   h2 { font-size:15px; margin:20px 0 8px; display:flex; align-items:center; gap:8px; }
-  h2 .hint { font-size:12px; color:var(--muted); font-weight:400; }
   .map { background:var(--card); border-radius:8px; padding:8px; border:1px solid var(--line); }
   /* 배치도 전체가 한 화면에 들어오도록 높이 제한 (너무 낮은 화면에서는 420px까지만 줄임) */
-  .map svg { width:100%; height:auto; display:block; max-height:max(420px, calc(100vh - 150px)); max-height:max(420px, calc(100svh - 150px)); }
+  .map svg { width:100%; height:auto; display:block; max-height:max(420px, calc(100vh - 110px)); max-height:max(420px, calc(100svh - 110px)); }
   .gate-g { cursor:pointer; }
   .gate-g:hover .box { stroke-width:4; }
   /* 출발 30분 초과 ~ 2시간 30분 이내 탑승구: 탑승구 번호가 호박색으로 깜빡임 */
@@ -43,11 +42,10 @@
   th { background:#f0f3f8; font-weight:600; }
   /* 편명·항공사·목적지: 좁게, 넘치는 글자는 … 처리 (마우스를 올리면 전체 표시) */
   th.nar, td.nar { max-width:72px; overflow:hidden; text-overflow:ellipsis; }
-  td.gate { font-weight:700; color:#9ca3af; font-size:16px; }
-  /* 강조 탑승구(254·255·265·266·267) 행: --c 는 현황색, --tint 는 그 옅은 배경색 */
-  tr.hot td { background:var(--tint); font-weight:600; }
-  tr.hot td:first-child { box-shadow:inset 4px 0 0 var(--c); }
-  tr.hot td.gate { color:var(--c); font-weight:800; }
+  td.gate { font-weight:800; color:var(--c); font-size:16px; }
+  /* 목록 행: 카드와 같은 색. --c 는 현황색, --tint 는 그 옅은 배경색 */
+  tbody td { background:var(--tint); font-weight:600; }
+  tbody td:first-child { box-shadow:inset 4px 0 0 var(--c); }
   .old { text-decoration:line-through; color:var(--muted); margin-right:4px; }
   .cs { color:var(--muted); font-size:12px; }
   /* 현황 글자 굵기만 지정. 색은 flightColor() 에서 출발시간과 똑같이 정한다 */
@@ -73,11 +71,9 @@
     #status { font-size:11px; margin-top:6px; }
     main { padding:8px; }
     h2 { font-size:14px; margin:12px 0 6px; }
-    h2 .hint { display:none; }
     .layout > .left { max-width:none; }
     .map { padding:4px; }
-    .left > h2:first-child { margin-top:2px; }
-    .map svg { max-height:max(420px, calc(100vh - 95px)); max-height:max(420px, calc(100svh - 95px)); }
+    .map svg { max-height:max(420px, calc(100vh - 68px)); max-height:max(420px, calc(100svh - 68px)); }
     table { font-size:12px; }
     th, td { padding:7px 4px; }
     th.nar, td.nar { max-width:54px; }
@@ -104,7 +100,6 @@
 <main>
 <div class="layout">
   <section class="left">
-    <h2>탑승구 배치도 <span class="hint">누르면 해당 탑승구만 표시</span></h2>
     <div class="map"><svg id="map" viewBox="17 0 605 923" role="img" aria-label="T2 탑승구 배치도"></svg></div>
   </section>
   <section>
@@ -246,10 +241,10 @@ function renderTable(rows, tblId, emptyId) {
     const time = changed ? `<span class="old">${esc(x.stime)}</span>${esc(x.etime)}` : esc(x.etime || x.stime);
     const col = flightColor(x);
     const st = esc(x.stattxt || '');
-    const hot = HOT.includes(x.gatenumber);
-    return `<tr class="${hot ? 'hot' : ''}"${hot ? ` style="--c:${col};--tint:${tint(col)}"` : ''}>
+    const star = HOT.includes(x.gatenumber);
+    return `<tr style="--c:${col};--tint:${tint(col)}">
       <td style="color:${col}">${time}</td>
-      <td class="gate">${hot ? '★' : ''}${esc(x.gatenumber)}</td>
+      <td class="gate">${star ? '★' : ''}${esc(x.gatenumber)}</td>
       <td class="st-${st}" style="color:${col}">${st || '-'}</td>
       <td class="nar" title="${esc(x.fnumber)}">${esc(x.fnumber)}</td>
       <td class="nar" title="${esc(x.airlineNameKo || x.linename)}">${esc(x.airlineNameKo || x.linename)}</td>
@@ -404,6 +399,29 @@ function crowdSvg() {
   </g>`;
 }
 
+// 지금부터 출발까지 남은 시간 (변경된 출발시간 기준). 카드에서는 앞에 모래시계를 붙인다
+// 오늘·내일은 2:20, 19:40처럼, 모레부터는 3일처럼, 지난 날짜는 '지남'
+function remain(day, etime, now) {
+  const small = t => `<tspan font-size="26">${t}</tspan>`;
+  const days = Math.round((new Date(+day.slice(0,4), +day.slice(4,6) - 1, +day.slice(6)) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  if (days < 0) return small('지남');
+  if (days > 1) return days + small('일');
+  const [h, m] = etime.split(':').map(Number), left = days * 1440 + h * 60 + m - now.getHours() * 60 - now.getMinutes();
+  return left <= 0 ? small('곧 출발') : `${Math.floor(left / 60)}:${pad(left % 60)}`;
+}
+// 모래시계 그림 (남은 시간이라는 표시). x, y = 왼쪽 위
+const hourglass = (x, y, col) => `<path d="M${x} ${y}h16M${x} ${y+24}h16M${x+2} ${y}c0 8 5 9 5 12s-5 4-5 12h12c0-8-5-9-5-12s5-4 5-12z" stroke="${col}" stroke-width="2" fill="none"/><path d="M${x+4} ${y+23}l4-6 4 6z" fill="${col}"/>`;
+
+// 카드 현황 글자: 지연이면 늦어진 시간을 함께 표시 (예: 지연 +45분)
+function cardStatus(x) {
+  const st = cut(x.stattxt || '예정', 5);
+  if (st !== '지연' || !x.stime || !x.etime) return st;
+  const min = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  let d = min(x.etime) - min(x.stime);
+  if (d < -720) d += 1440; // 자정을 넘겨 늦어진 경우
+  return d > 0 ? `지연${d < 100 ? " " : ""}+${d}분` : st;
+}
+
 function renderMap() {
   const byGate = {};
   // 오늘이면 현재 시각 이후 항공편만 카드에 표시 (가장 가까운 편이 먼저). 다른 날짜는 조회 결과 그대로
@@ -420,42 +438,46 @@ function renderMap() {
     const sel = selGate === g, op = selGate && !sel ? 0.35 : 1;
     const col = next ? flightColor(next) : '#9ca3af';
     const cx = Math.max(bx, Math.min(ax, bx + BOX_W)), cy = Math.max(by, Math.min(ay, by + BOX_H));
-    // 강조 탑승구(254·255·265·266·267): 헤더·테두리·배경을 현황색으로 (출발편이 없으면 진한 회색) / 나머지: 진한 회색 (출발편이 없으면 옅은 회색)
-    const hot = HOT.includes(g);
+    // 카드 색: 헤더·테두리·배경을 현황색으로 (출발편이 없으면 진한 회색). 강조 탑승구(HOT)는 번호 앞 별표로 구분
+    const star = HOT.includes(g);
     const hc = next ? col : '#4b5563';
-    const hd = hot ? hc : next ? '#4b5563' : '#9ca3af';
 
     const soon = list.some(isSoon); // 출발 30분 초과 ~ 2시간 30분 이내 편이 있으면 번호 깜빡임
 
     let body;
     if (!next) {
-      body = `<text x="${bx+9}" y="${by+88}" font-size="20" fill="#9ca3af">출발편 없음</text>`;
+      body = `<text x="${bx+9}" y="${by+88}" font-size="20" fill="#9ca3af">출발편 없음</text>
+        <text x="${bx+9}" y="${by+122}" font-size="18" fill="#9ca3af">0편</text>`;
     } else {
       body = `
-        <text x="${bx+9}" y="${by+67}" font-size="33"${hot ? ' font-weight="800"' : ''} fill="${col}">${esc(next.etime)}</text>
-        <text x="${bx+BOX_W-8}" y="${by+66}" font-size="20"${hot ? ' font-weight="700"' : ''} fill="#1a1f2b" text-anchor="end">${esc(next.fnumber)}</text>
+        ${hourglass(bx + 10, by + 43, col)}
+        <text x="${bx+32}" y="${by+67}" font-size="33" font-weight="800" fill="${col}">${remain($('day').value, next.etime, cur)}</text>
+        <text x="${bx+BOX_W-8}" class="sub" y="${by+66}" font-size="20" font-weight="700" fill="#1a1f2b" text-anchor="end">${esc(next.etime)}</text>
         <text x="${bx+9}" y="${by+95}" font-size="20" fill="#374151">${esc(cut(next.airportName1Ko || next.portname1, 9))}</text>
-        <text x="${bx+9}" y="${by+122}" font-size="18" font-weight="800" fill="${col}">${esc(cut(next.stattxt || '예정', 5))}</text>
+        <text x="${bx+9}" y="${by+122}" font-size="18" font-weight="700" fill="#374151" class="cnt">${list.length}편</text>
         ${after ? `<text x="${bx+BOX_W-8}" y="${by+122}" font-size="16" fill="#6b7280" text-anchor="end">다음 ${esc(after.etime)}</text>` : ''}`;
     }
 
-    lines += `<line x1="${ax}" y1="${ay}" x2="${cx}" y2="${cy}" opacity="${op}" stroke="${sel ? SEL : hot ? hc : '#94a3b8'}" stroke-width="${hot ? 2.5 : 1.5}" stroke-dasharray="4 4"/>`;
+    lines += `<line x1="${ax}" y1="${ay}" x2="${cx}" y2="${cy}" opacity="${op}" stroke="${sel ? SEL : hc}" stroke-width="2.5" stroke-dasharray="4 4"/>`;
     // 탑승구 위치 점
-    items += `<circle cx="${ax}" cy="${ay}" r="${hot ? 7 : 5.5}" opacity="${op}" fill="${sel ? SEL : hot ? hc : '#475569'}" stroke="#fff" stroke-width="2"/>`;
+    items += `<circle cx="${ax}" cy="${ay}" r="7" opacity="${op}" fill="${sel ? SEL : hc}" stroke="#fff" stroke-width="2"/>`;
     items += `
       <g class="gate-g" data-gate="${g}" opacity="${op}">
-        <rect class="box" x="${bx}" y="${by}" width="${BOX_W}" height="${BOX_H}" rx="8" fill="${hot ? tint(hc) : '#fff'}"
-              stroke="${sel ? SEL : hot ? hc : '#d1d5db'}" stroke-width="${sel ? 4 : hot ? 3 : 1.5}"/>
-        <rect x="${bx}" y="${by}" width="${BOX_W}" height="34" rx="8" fill="${hd}"/>
-        <rect x="${bx}" y="${by+20}" width="${BOX_W}" height="14" fill="${hd}"/>
-        <text x="${bx+9}" y="${by+26}" font-size="25" font-weight="800" fill="#fff"${soon ? ' class="soon"' : ''}>${hot ? '★ ' : ''}${g}</text>
-        <text x="${bx+BOX_W-8}" y="${by+25}" font-size="20" fill="${hot ? '#fff' : '#e5e7eb'}" text-anchor="end">${list.length}편</text>
+        <rect class="box" x="${bx}" y="${by}" width="${BOX_W}" height="${BOX_H}" rx="8" fill="${tint(hc)}"
+              stroke="${sel ? SEL : hc}" stroke-width="${sel ? 4 : 3}"/>
+        <rect x="${bx}" y="${by}" width="${BOX_W}" height="34" rx="8" fill="${hc}"/>
+        <rect x="${bx}" y="${by+20}" width="${BOX_W}" height="14" fill="${hc}"/>
+        <text x="${bx+9}" y="${by+26}" font-size="25" font-weight="800" fill="#fff"${soon ? ' class="soon"' : ''}>${star ? '★' : ''}${g}</text>
+        ${next ? `<text x="${bx+BOX_W-8}" y="${by+24}" font-size="18" font-weight="800" fill="#fff" text-anchor="end" class="st">${esc(cardStatus(next))}</text>` : ''}
         ${body}
       </g>`;
   }
   // 지도 위 매장 이름 (그림 속 작은 글자 대신 크게)
   const [yx, yy] = tilted([283.4, 53]);
   const shop = `<text x="${yx}" y="${yy + 28}" font-size="28" font-weight="800" fill="#1a1f2b" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke" pointer-events="none">유일</text>`;
+  // 위쪽 1~3행(강조 탑승구)과 아래 행을 나누는 선
+  const divY = (GATE_BOX['255'][1] + BOX_H + GATE_BOX['256'][1]) / 2;
+  svg += `<path d="M17 ${divY}H622" stroke="#000" stroke-width="3" stroke-dasharray="10 7"/>`;
   svg += shop + lines + crowdSvg() + items;
   $('map').innerHTML = svg;
 }
