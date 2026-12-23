@@ -350,16 +350,16 @@ function crowdSvg() {
     const b = runsOf(bars, BUSY), m = biggest(runsOf(bars, NORMAL));
     // 피크가 셋 이상이면 큰 것 둘만(편수가 같으면 긴 쪽) 시간 순서로 적는다
     rows = b.length ? b.slice().sort((p, q) => q.max - p.max || (q.to - q.from) - (p.to - p.from) || p.from - q.from).slice(0, 2).sort((p, q) => p.from - q.from) : m ? [m] : [];
-    label = b.length ? '' : m ? '큰 피크 없음 · 조금 바쁨' : crowd[day].length ? '붐비는 때 없음' : '정해진 탑승구 없음';
+    label = b.length ? '' : m ? '큰 피크 없음 · 보통' : crowd[day].length ? '붐비는 때 없음' : '정해진 탑승구 없음';
   } else if (nowN >= BUSY) {
     run = runsOf(bars, BUSY)[0]; label = '붐비는 중'; big = '~' + T(run.to);
   } else if (busy) {
-    run = busy; label = '다음 피크'; big = span(run);
+    run = busy; label = '앞으로 붐빔'; big = span(run);
   } else if (mild && mild.max > nowN) { // 피크라고 할 만큼은 아니지만 지금보다 바빠지는 때
-    run = mild; label = '조금 바쁨'; big = span(run);
+    run = mild; label = '앞으로 보통'; big = span(run);
   } else {
     const s = slots(next, 300, 1440), b = runsOf(s, BUSY)[0], q = b || biggest(runsOf(s, NORMAL));
-    if (q) { run = q; label = b ? '내일 첫 피크' : '내일 조금 바쁨'; big = span(q); bars = s; }
+    if (q) { run = q; label = b ? '내일 붐빔' : '내일 보통'; big = span(q); bars = s; }
     else { label = '오늘 피크 지남'; big = '점점 한산'; }
   }
   marks = other ? rows : run ? [run] : [];
@@ -387,14 +387,15 @@ function crowdSvg() {
     ${crowd[day].length ? g : ''}
   </g>`;
   }
-  const [lt, lc] = lv(nowN);
+  // 1행: 앞으로의 예보, 2행: 그 시간대와 최대 편수, 3행: 지금 상태 (그래프 첫 막대가 지금이면 ▾로 가리킨다)
+  const [lt, lc] = lv(nowN), isNow = bars[0][0] === Math.floor(nowM / 30) * 30;
   return `<g pointer-events="none">
     <rect x="${x}" y="${y}" width="${BOX_W}" height="${BOX_H}" rx="8" fill="#fff" stroke="${lc}" stroke-width="2"/>
     <text x="${x+9}" y="${y+22}" font-size="16" font-weight="700" fill="#374151">혼잡 예상</text>
-    <text x="${x+BOX_W-8}" y="${y+22}" font-size="17" font-weight="800" fill="${lc}" text-anchor="end">지금 ${lt}</text>
-    <text x="${x+9}" y="${y+41}" font-size="15" fill="#6b7280">${label}</text>
-    <text x="${x+9}" y="${y+66}" font-size="${run ? 25 : 21}" font-weight="800" fill="#1a1f2b">${big}</text>
-    ${run ? `<text x="${x+BOX_W-8}" y="${y+41}" font-size="16" font-weight="700" fill="${lv(run.max)[1]}" text-anchor="end">최대 ${run.max}편</text>` : ''}
+    <text x="${x+BOX_W-8}" y="${y+22}" font-size="${run ? 17 : 15}" font-weight="800" fill="${run ? lv(run.max)[1] : '#6b7280'}" text-anchor="end">${label}</text>
+    <text x="${x+9}" y="${y+47}" font-size="${run ? 23 : 21}" font-weight="800" fill="#1a1f2b">${big}</text>
+    ${run ? `<text x="${x+BOX_W-8}" y="${y+46}" font-size="16" font-weight="700" fill="${lv(run.max)[1]}" text-anchor="end">${run.max}편</text>` : ''}
+    <text x="${x+9}" y="${y+68}" font-size="16" font-weight="800" fill="${lc}">${isNow ? '▾' : ''}지금 ${lt}</text>
     ${g}
   </g>`;
 }
