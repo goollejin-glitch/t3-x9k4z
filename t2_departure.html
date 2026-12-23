@@ -72,8 +72,9 @@
     main { padding:8px; }
     h2 { font-size:14px; margin:12px 0 6px; }
     .layout > .left { max-width:none; }
-    .map { padding:4px; }
-    .map svg { max-height:max(420px, calc(100vh - 68px)); max-height:max(420px, calc(100svh - 68px)); }
+    /* 배치도를 화면 양끝까지 채워 카드를 넓힌다 (main 여백 8px 상쇄) */
+    .map { margin:-4px -8px 0; padding:2px 0; border:0; border-radius:0; }
+    .map svg { max-height:max(420px, calc(100vh - 54px)); max-height:max(420px, calc(100svh - 54px)); }
     table { font-size:12px; }
     th, td { padding:7px 4px; }
     th.nar, td.nar { max-width:54px; }
