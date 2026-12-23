@@ -31,6 +31,7 @@
   .map { background:var(--card); border-radius:8px; padding:8px; border:1px solid var(--line); }
   /* 배치도 전체가 한 화면에 들어오도록 높이 제한 (너무 낮은 화면에서는 420px까지만 줄임) */
   .map svg { width:100%; height:auto; display:block; max-height:max(420px, calc(100vh - 110px)); max-height:max(420px, calc(100svh - 110px)); }
+  .rem, .sub, .nt { font-variant-numeric:tabular-nums; } /* 숫자 폭을 같게 */
   .gate-g { cursor:pointer; }
   .gate-g:hover .box { stroke-width:4; }
   /* 출발 30분 초과 ~ 2시간 30분 이내 탑승구: 탑승구 번호가 호박색으로 깜빡임 */
@@ -415,18 +416,18 @@ function crowdSvg() {
   </g>`;
 }
 
-// 지금부터 출발까지 남은 시간 (변경된 출발시간 기준). 카드에서는 앞에 모래시계를 붙인다
-// 오늘·내일은 2:20, 19:40처럼, 모레부터는 3일처럼, 지난 날짜는 '지남'
+// 지금부터 출발까지 남은 시간 (변경된 출발시간 기준). 뒤에 '남음'을 붙인다 ('곧 출발'·'지남'은 제외)
+// 오늘·내일은 2시20분, 19시5분처럼, 모레부터는 3일처럼, 지난 날짜는 '지남'
 function remain(day, etime, now) {
   const small = t => `<tspan font-size="26">${t}</tspan>`;
+  const unit = t => `<tspan font-size="20">${t}</tspan>`;
+  const LEFT = '<tspan dx="5" font-size="17" font-weight="700">남음</tspan>';
   const days = Math.round((new Date(+day.slice(0,4), +day.slice(4,6) - 1, +day.slice(6)) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
   if (days < 0) return small('지남');
-  if (days > 1) return days + small('일');
-  const [h, m] = etime.split(':').map(Number), left = days * 1440 + h * 60 + m - now.getHours() * 60 - now.getMinutes();
-  return left <= 0 ? small('곧 출발') : `${Math.floor(left / 60)}:${pad(left % 60)}`;
+  if (days > 1) return days + small('일') + LEFT;
+  const [h, m] = etime.split(':').map(Number), left = days * 1440 + h * 60 + m - now.getHours() * 60 - now.getMinutes(); // 분
+  return left <= 0 ? small('곧 출발') : Math.floor(left / 60) + unit('시') + left % 60 + unit('분') + LEFT;
 }
-// 모래시계 그림 (남은 시간이라는 표시). x, y = 왼쪽 위
-const hourglass = (x, y, col) => `<path d="M${x} ${y}h16M${x} ${y+24}h16M${x+2} ${y}c0 8 5 9 5 12s-5 4-5 12h12c0-8-5-9-5-12s5-4 5-12z" stroke="${col}" stroke-width="2" fill="none"/><path d="M${x+4} ${y+23}l4-6 4 6z" fill="${col}"/>`;
 
 // 카드 현황 글자: 지연이면 늦어진 시간을 함께 표시 (예: 지연 +45분)
 function cardStatus(x) {
@@ -436,6 +437,34 @@ function cardStatus(x) {
   let d = min(x.etime) - min(x.stime);
   if (d < -720) d += 1440; // 자정을 넘겨 늦어진 경우
   return d > 0 ? `지연${d < 100 ? " " : ""}+${d}분` : st;
+}
+
+// 카드용 12시간 표시: '23:05' → ['PM', '11:05'], '08:00' → ['AM', '08:00'], '00:30' → ['AM', '12:30']
+// 시는 항상 두 자리: 출발시간과 다음 출발시간의 AM/PM·시·분 열이 모두 맞는다
+function ampm(t) {
+  const [h, m] = t.split(':');
+  return [+h < 12 ? 'AM' : 'PM', `${pad(+h % 12 || 12)}:${m}`];
+}
+
+// AM과 PM 글자의 폭 차이만큼 뒤에 더하는 간격 (AM/PM의 왼쪽 끝을 맞추기 위함)
+const apGap = (() => {
+  const c = document.createElement('canvas').getContext('2d');
+  c.font = '700 14px ' + getComputedStyle(document.body).fontFamily;
+  const am = c.measureText('AM').width, pm = c.measureText('PM').width, max = Math.max(am, pm);
+  return { AM: +(3 + max - am).toFixed(1), PM: +(3 + max - pm).toFixed(1) };
+})();
+
+// 카드 목적지: 오른쪽 출발시간과 겹치지 않게, 길면 글자를 줄이고 그래도 길면 … 처리
+function destText(name, x, y, room) { // room = 쓸 수 있는 폭
+  const wide = t => [...t].reduce((n, c) => n + (c.charCodeAt(0) > 0x2000 ? 1 : .6), 0); // 한글 1, 영문·기호 .6
+  let t = String(name ?? '').trim();
+  if (/[가-힣]/.test(t)) t = t.replace(/\s+/g, ''); // 한글 이름은 빈칸을 없앤다 (영문은 단어가 붙지 않게 둠)
+  if (wide(t) * 12 > room) {
+    while (t && (wide(t) + 1) * 12 > room) t = t.slice(0, -1);
+    t = t.trim() + '…';
+  }
+  const size = Math.min(16, room / (wide(t) || 1));
+  return `<text x="${x}" y="${y}" font-size="${size.toFixed(1)}" fill="#374151" class="dest">${esc(t)}</text>`;
 }
 
 function renderMap() {
@@ -460,18 +489,19 @@ function renderMap() {
 
     const soon = list.some(isSoon); // 출발 30분 초과 ~ 2시간 30분 이내 편이 있으면 번호 깜빡임
 
+    // 시간은 오른쪽 끝을 맞추고(글자 크기·굵기가 같아야 ':'이 맞는다) AM/PM은 시간 바로 앞에 붙인다
+    const tX = bx + BOX_W - 8, clock = t => `<tspan class="ap" font-size="14">${ampm(t)[0]}</tspan><tspan class="tm" dx="${apGap[ampm(t)[0]]}">${esc(ampm(t)[1])}</tspan>`;
     let body;
     if (!next) {
       body = `<text x="${bx+9}" y="${by+88}" font-size="20" fill="#9ca3af">출발편 없음</text>
         <text x="${bx+9}" y="${by+122}" font-size="18" fill="#9ca3af">0편</text>`;
     } else {
       body = `
-        ${hourglass(bx + 10, by + 43, col)}
-        <text x="${bx+32}" y="${by+67}" font-size="33" font-weight="800" fill="${col}">${remain($('day').value, next.etime, cur)}</text>
-        <text x="${bx+BOX_W-8}" class="sub" y="${by+66}" font-size="20" font-weight="700" fill="#1a1f2b" text-anchor="end">${esc(next.etime)}</text>
-        <text x="${bx+9}" y="${by+95}" font-size="20" fill="#374151">${esc(cut(next.airportName1Ko || next.portname1, 9))}</text>
+        <text x="${bx+9}" y="${by+67}" font-size="33" font-weight="800" fill="${col}" class="rem">${remain($('day').value, next.etime, cur)}</text>
+        <text x="${tX}" class="sub" y="${by+95}" font-size="20" font-weight="700" fill="#1a1f2b" text-anchor="end">${clock(next.etime)}</text>
+        ${destText(next.airportName1Ko || next.portname1, bx + 9, by + 95, 90)}
         <text x="${bx+9}" y="${by+122}" font-size="18" font-weight="700" fill="#374151" class="cnt">${list.length}편</text>
-        ${after ? `<text x="${bx+BOX_W-8}" y="${by+122}" font-size="16" fill="#6b7280" text-anchor="end">다음 ${esc(after.etime)}</text>` : ''}`;
+        ${after ? `<text x="${tX}" class="nt" y="${by+122}" font-size="20" font-weight="700" fill="#6b7280" text-anchor="end"><tspan font-size="16" font-weight="400">다음</tspan><tspan font-size="14"> </tspan>${clock(after.etime)}</text>` : ''}`;
     }
 
     lines += `<line x1="${ax}" y1="${ay}" x2="${cx}" y2="${cy}" opacity="${op}" stroke="${sel ? SEL : hc}" stroke-width="2.5" stroke-dasharray="4 4"/>`;
@@ -523,7 +553,12 @@ const MAP_IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgwAAARkCAIAAACRk
 renderMap();
 load();
 loadCrowd();
-setInterval(renderMap, 60000); // 시간이 지나면 카드의 항공편과 깜빡임 표시도 갱신 (재조회는 안 함)
+// 1초마다 확인해서 분이 바뀌면 바로 배치도를 다시 그린다 (남은 시간)
+let drawnMin = ymd(new Date()) + hm(new Date());
+setInterval(() => {
+  const now = new Date(Date.now()), min = ymd(now) + hm(now);
+  if (min !== drawnMin) { drawnMin = min; renderMap(); }
+}, 1000); // 시간이 지나면 카드의 항공편과 깜빡임 표시도 갱신 (재조회는 안 함)
 </script>
 </body>
 </html>
