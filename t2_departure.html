@@ -292,9 +292,12 @@ function flightColor(x) {
   return STATUS_COLOR[(x.stattxt || '').trim()] || '#1a1f2b'; // 현황 정보가 없으면 검정
 }
 
-// 출발까지 30분 초과 ~ 2시간 30분 이내인 항공편인지 (이미 출발했거나 결항이면 제외)
+// 손님이 더 올 수 없는 현황: 깜빡임(isSoon)과 오늘 혼잡도(loadCrowd)에서 함께 제외한다
+const CANCELED = ['결항','취소'];
+const GONE = ['탑승중','마감예정','탑승마감','출발', ...CANCELED];
+// 출발까지 30분 초과 ~ 2시간 30분 이내인 항공편인지 (GONE 현황은 제외)
 function isSoon(x) {
-  if (['출발','결항','취소'].includes((x.stattxt || '').trim())) return false;
+  if (GONE.includes((x.stattxt || '').trim())) return false;
   const d = $('day').value, [h, m] = x.etime.split(':');
   const min = (new Date(+d.slice(0,4), +d.slice(4,6) - 1, +d.slice(6), +h, +m) - Date.now()) / 60000;
   return min > LEAD_MIN && min <= LEAD_MAX;
@@ -306,7 +309,7 @@ function tint(hex) {
 }
 
 /* ---------- 혼잡 예상 (254 카드 아래 칸) ---------- */
-// 어떤 시각의 혼잡도 = 그때부터 LEAD_MIN분 초과 ~ LEAD_MAX분 이내에 출발하는 편의 점수 합 (12개 탑승구, 결항 제외)
+// 어떤 시각의 혼잡도 = 그때부터 LEAD_MIN분 초과 ~ LEAD_MAX분 이내에 출발하는 편의 점수 합 (12개 탑승구, 결항·취소와 오늘 이미 탑승을 시작했거나 출발한 편 제외)
 // 점수: 별표 탑승구(HOT) 1편 = STAR_POINT점, 나머지 1편 = 1점
 const LEAD_MIN = 30, LEAD_MAX = 150; // 탑승구 번호 깜빡임(isSoon)도 같은 값을 쓴다
 const STAR_POINT = 2;
@@ -323,7 +326,9 @@ async function loadCrowd() {
   crowd = {}; crowdF = {};
   res.forEach((r, i) => {
     if (r.status !== 'fulfilled') return;
-    const fl = r.value.filter(x => !['결항','취소'].includes((x.stattxt || '').trim()));
+    // 오늘은 탑승 중이거나 출발한 편도 뺀다. 지난 날짜는 모든 편이 '출발'이므로 결항·취소만 뺀다
+    const skip = days[i] === ymd(d) ? GONE : CANCELED;
+    const fl = r.value.filter(x => !skip.includes((x.stattxt || '').trim()));
     crowdF[days[i]] = fl.map(x => minOf(x.etime));
     crowd[days[i]] = fl.flatMap(x => Array(HOT.includes(String(x.gatenumber).trim()) ? STAR_POINT : 1).fill(minOf(x.etime)));
   });
